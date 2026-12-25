@@ -41,7 +41,7 @@ Se probó en Chrome, en tamaño de escritorio y de celular, con Flutter 3.44.
 | `lib/views/home.dart` | Lienzo y herramientas |
 | `lib/views/matriz_view.dart` | Tabla de transporte |
 | `lib/views/editar.dart` | Edición de nodos y costos |
-| `lib/drawer/dibujos.dart` | Dibujo de la hoja, los nodos y los arcos |
+| `lib/drawer/dibujos.dart` | Dibujo del fondo, los nodos y los arcos |
 | `lib/tema.dart` | Colores y tipografía |
 
 ## Historia

@@ -1,30 +1,56 @@
+import 'dart:ui' show PointMode;
+
 import 'package:flutter/material.dart';
 import 'package:grafos/models/ModelArco.dart';
 import 'package:grafos/models/ModelGrafo.dart';
 import 'package:grafos/tema.dart';
 
-/// Fondo de hoja cuadriculada, que acompaña al lienzo cuando se mueve.
+/// Fondo de puntos, que acompaña al lienzo cuando se mueve.
 class PintorHoja extends CustomPainter {
   final Offset desplazamiento;
   const PintorHoja([this.desplazamiento = Offset.zero]);
 
-  static const _lado = 24.0;
+  static const _lado = 32.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final linea = Paint()
-      ..color = Tinta.cuadricula
-      ..strokeWidth = 1;
-    for (double x = desplazamiento.dx % _lado; x < size.width; x += _lado) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linea);
-    }
-    for (double y = desplazamiento.dy % _lado; y < size.height; y += _lado) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linea);
-    }
+    final puntos = [
+      for (double x = desplazamiento.dx % _lado; x < size.width; x += _lado)
+        for (double y = desplazamiento.dy % _lado; y < size.height; y += _lado) Offset(x, y),
+    ];
+    canvas.drawPoints(
+      PointMode.points,
+      puntos,
+      Paint()
+        ..color = Tinta.puntos
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2.5,
+    );
   }
 
   @override
   bool shouldRepaint(PintorHoja anterior) => anterior.desplazamiento != desplazamiento;
+}
+
+/// Bola con luz arriba a la izquierda y un halo de su color.
+void pintarBola(Canvas canvas, Offset centro, double radio, Color color, {Color? colorFinal}) {
+  canvas.drawCircle(
+    centro,
+    radio * 1.15,
+    Paint()
+      ..color = color.withAlpha(150)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, radio * 0.6),
+  );
+  canvas.drawCircle(
+    centro,
+    radio,
+    Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.35, -0.45),
+        radius: 1.1,
+        colors: [Color.lerp(color, Colors.white, 0.35)!, colorFinal ?? color],
+      ).createShader(Rect.fromCircle(center: centro, radius: radio)),
+  );
 }
 
 class PintorGrafo extends CustomPainter {
@@ -96,8 +122,10 @@ class PintorGrafo extends CustomPainter {
           medida.extractPath(0, medida.length * avance.value),
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 14
-            ..color = Tinta.resaltador,
+            ..strokeWidth = 9
+            ..strokeCap = StrokeCap.round
+            ..color = Tinta.lima.withAlpha(120)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
         );
       }
     }
@@ -105,11 +133,11 @@ class PintorGrafo extends CustomPainter {
       trazo,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = usado ? 2.5 : 2
-        ..color = resuelto && !usado ? Tinta.suave.withAlpha(70) : Tinta.texto,
+        ..strokeWidth = usado ? 3.5 : 2
+        ..color = usado ? Tinta.lima : Tinta.suave.withAlpha(resuelto ? 60 : 190),
     );
     if (mostrarManijas) {
-      canvas.drawCircle(arco.centro, 8, Paint()..color = Colors.white);
+      canvas.drawCircle(arco.centro, 8, Paint()..color = Tinta.panel);
       canvas.drawCircle(
         arco.centro,
         8,
@@ -125,7 +153,7 @@ class PintorGrafo extends CustomPainter {
     if (resuelto && arco.cantidad == 0) return;
     final texto = _texto(
       resuelto ? '${arco.cantidad} × ${arco.costo}' : '${arco.costo}',
-      Tinta.texto,
+      resuelto ? Tinta.noche : Tinta.texto,
       15,
     );
     final caja = Rect.fromCenter(
@@ -134,26 +162,18 @@ class PintorGrafo extends CustomPainter {
       height: texto.height + 6,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(caja, const Radius.circular(4)),
-      Paint()..color = resuelto ? Tinta.resaltador : Tinta.papel,
+      RRect.fromRectAndRadius(caja, const Radius.circular(99)),
+      Paint()..color = resuelto ? Tinta.lima : Tinta.panel,
     );
     texto.paint(canvas, caja.topLeft + const Offset(7, 3));
   }
 
   void _dibujarNodo(Canvas canvas, ModeloNodo nodo) {
     final color = _colorDe(nodo);
-    final relleno = Paint()..color = color;
-    if (nodo.colorFinal != null) {
-      relleno.shader = LinearGradient(
-        colors: [color, nodo.colorFinal!],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ).createShader(Rect.fromCircle(center: nodo.centro, radius: nodo.radio));
-    }
     if (nodo == inicioArco) {
-      canvas.drawCircle(nodo.centro, nodo.radio + 8, Paint()..color = Tinta.resaltador);
+      canvas.drawCircle(nodo.centro, nodo.radio + 7, Paint()..color = Tinta.lima);
     }
-    canvas.drawCircle(nodo.centro, nodo.radio, relleno);
+    pintarBola(canvas, nodo.centro, nodo.radio, color, colorFinal: nodo.colorFinal);
     if (nodo.bordeAncho > 0) {
       canvas.drawCircle(
         nodo.centro,
@@ -166,8 +186,8 @@ class PintorGrafo extends CustomPainter {
     }
 
     // Si el nombre no entra en el círculo, va debajo.
-    final claro = color.computeLuminance() > 0.45;
-    var nombre = _texto(nodo.nombre, claro ? Tinta.texto : Colors.white, 16);
+    final claro = color.computeLuminance() > 0.25;
+    var nombre = _texto(nodo.nombre, claro ? Tinta.noche : Colors.white, 16);
     var lugar = nodo.centro - Offset(nombre.width / 2, nombre.height / 2);
     if (nombre.width > nodo.radio * 2 - 8) {
       nombre = _texto(nodo.nombre, Tinta.texto, 14);

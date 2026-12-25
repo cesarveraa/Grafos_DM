@@ -8,13 +8,13 @@ import 'package:grafos/views/editar.dart';
 import 'package:grafos/views/matriz_view.dart';
 
 enum Herramienta {
-  nodo('Nodo', Icons.add_circle_outline, 'Toca la hoja para agregar un nodo.'),
+  nodo('Nodo', Icons.add_circle_outline, 'Toca el lienzo para agregar un nodo.'),
   unir('Unir', Icons.timeline, 'Toca un nodo y después otro, o arrastra entre los dos.'),
   mover('Mover', Icons.open_with, 'Arrastra un nodo para cambiarlo de lugar.'),
   curvar('Curvar', Icons.gesture, 'Arrastra el círculo de un arco para curvarlo.'),
   editar('Editar', Icons.edit_outlined, 'Toca un nodo o el costo de un arco para cambiarlo.'),
   borrar('Borrar', Icons.delete_outline, 'Toca un nodo o el costo de un arco para borrarlo.'),
-  lienzo('Lienzo', Icons.pan_tool_outlined, 'Arrastra para mover toda la hoja.');
+  lienzo('Lienzo', Icons.pan_tool_outlined, 'Arrastra para mover el lienzo.');
 
   final String nombre;
   final IconData icono;
@@ -58,7 +58,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     if (widget.conEjemplo) {
-      // El ejemplo se acomoda al tamaño de la hoja, que se conoce tras el primer cuadro.
+      // El ejemplo se acomoda al tamaño del lienzo, que se conoce tras el primer cuadro.
       WidgetsBinding.instance.addPostFrameCallback((_) => _cargarEjemplo());
     }
   }
@@ -319,7 +319,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Tinta.destino),
+            style: FilledButton.styleFrom(backgroundColor: Tinta.alerta, foregroundColor: Tinta.noche),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Borrar todo'),
           ),
@@ -370,7 +370,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      color: _resuelto ? Tinta.resaltador : Colors.white,
+      color: _resuelto ? Tinta.lima : Tinta.noche,
       child: Row(
         children: [
           Expanded(
@@ -378,12 +378,14 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
               _resuelto ? 'Costo total: $total' : _herramienta.pista,
               style: TextStyle(
                 fontSize: _resuelto ? 18 : 15,
-                fontWeight: _resuelto ? FontWeight.w800 : FontWeight.w400,
+                fontWeight: _resuelto ? FontWeight.w600 : FontWeight.w400,
+                color: _resuelto ? Tinta.noche : Tinta.suave,
               ),
             ),
           ),
           if (_resuelto)
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: Tinta.noche),
               onPressed: () => setState(_quitarResultado),
               child: const Text('Ver todos los arcos'),
             ),
@@ -440,7 +442,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   Widget _barraDeHerramientas() {
     return Material(
-      color: Tinta.texto,
+      color: Tinta.panel,
       child: SafeArea(
         child: Center(
           heightFactor: 1,
@@ -457,13 +459,23 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                           _herramienta = h;
                           _inicioArco = null;
                         }),
-                        child: Ink(
-                          height: 64,
-                          color: h == _herramienta ? Colors.white : null,
+                        child: SizedBox(
+                          height: 76,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(h.icono, color: h == _herramienta ? Tinta.texto : Colors.white),
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: h == _herramienta ? Tinta.degradado : null,
+                                ),
+                                child: Icon(
+                                  h.icono,
+                                  color: h == _herramienta ? Colors.white : Tinta.suave,
+                                ),
+                              ),
                               const SizedBox(height: 4),
                               Text(
                                 h.nombre,
@@ -471,7 +483,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: h == _herramienta ? Tinta.texto : Colors.white,
+                                  color: h == _herramienta ? Tinta.texto : Tinta.suave,
                                 ),
                               ),
                             ],
@@ -498,6 +510,6 @@ class _Lado extends StatelessWidget {
   Widget build(BuildContext context) => Text(
         nombre,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color),
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color),
       );
 }

@@ -134,7 +134,7 @@ class _MatrizViewState extends State<MatrizView> {
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: Tinta.destino,
+                        color: Tinta.alerta,
                       ),
                     ),
                   ),
@@ -160,7 +160,7 @@ class _MatrizViewState extends State<MatrizView> {
     return [
       Text(
         'Costo total: ${costoTotal(r.costos, r.reparto)}',
-        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800),
+        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w600, color: Tinta.lima),
       ),
       const SizedBox(height: 8),
       Text(cuentas.join('  +  '), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
@@ -171,7 +171,7 @@ class _MatrizViewState extends State<MatrizView> {
               ? 'La oferta supera a la demanda: quedan $diferencia sin enviar.'
               : 'La demanda supera a la oferta: faltan ${-diferencia} por cubrir.',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w600, color: Tinta.destino),
+          style: const TextStyle(fontWeight: FontWeight.w600, color: Tinta.alerta),
         ),
       ],
       const SizedBox(height: 20),
@@ -183,17 +183,18 @@ class _MatrizViewState extends State<MatrizView> {
   }
 
   Widget _tabla() {
-    const borde = BorderSide(color: Tinta.texto, width: 1.5);
     return Table(
       defaultColumnWidth: const FixedColumnWidth(96),
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       border: const TableBorder.symmetric(
-        inside: BorderSide(color: Tinta.cuadricula, width: 1.5),
-        outside: borde,
+        inside: BorderSide(color: Tinta.noche, width: 4),
       ),
       children: [
         TableRow(
-          decoration: const BoxDecoration(color: Colors.white),
+          decoration: const BoxDecoration(
+            color: Tinta.panel,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
           children: [
             const SizedBox(height: 48),
             for (final d in widget.destinos) _titulo(d.nombre, Tinta.destino),
@@ -202,7 +203,7 @@ class _MatrizViewState extends State<MatrizView> {
         ),
         for (int i = 0; i < widget.origenes.length; i++)
           TableRow(
-            decoration: const BoxDecoration(color: Colors.white),
+            decoration: const BoxDecoration(color: Tinta.panel),
             children: [
               _titulo(widget.origenes[i].nombre, Tinta.origen),
               for (int j = 0; j < widget.destinos.length; j++) _celda(i, j),
@@ -214,7 +215,10 @@ class _MatrizViewState extends State<MatrizView> {
             ],
           ),
         TableRow(
-          decoration: const BoxDecoration(color: Colors.white),
+          decoration: const BoxDecoration(
+            color: Tinta.panel,
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+          ),
           children: [
             _titulo('Demanda', Tinta.destino),
             for (int j = 0; j < widget.destinos.length; j++)
@@ -236,7 +240,7 @@ class _MatrizViewState extends State<MatrizView> {
           texto,
           textAlign: TextAlign.center,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color),
         ),
       );
 
@@ -245,17 +249,21 @@ class _MatrizViewState extends State<MatrizView> {
     final cantidad = _resultado?.reparto[i][j] ?? 0;
     return Container(
       height: 72,
-      color: cantidad > 0 ? Tinta.resaltador : null,
+      color: cantidad > 0 ? Tinta.lima : null,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (cantidad > 0)
-            Text('$cantidad', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Text(
+              '$cantidad',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Tinta.noche),
+            ),
           Flexible(
             child: _entrada(
               _costos[i][j],
               'Costo de ${widget.origenes[i].nombre} a ${widget.destinos[j].nombre}',
               ValueKey('costo-$i-$j'),
+              color: cantidad > 0 ? Tinta.noche : Tinta.texto,
             ),
           ),
         ],
@@ -263,7 +271,12 @@ class _MatrizViewState extends State<MatrizView> {
     );
   }
 
-  Widget _entrada(TextEditingController campo, String etiqueta, Key clave) {
+  Widget _entrada(
+    TextEditingController campo,
+    String etiqueta,
+    Key clave, {
+    Color color = Tinta.texto,
+  }) {
     return Semantics(
       label: etiqueta,
       child: TextField(
@@ -277,7 +290,7 @@ class _MatrizViewState extends State<MatrizView> {
           FilteringTextInputFormatter.digitsOnly,
           LengthLimitingTextInputFormatter(6),
         ],
-        style: const TextStyle(fontSize: 17),
+        style: TextStyle(fontSize: 17, color: color),
         decoration: const InputDecoration(
           hintText: '—',
           isDense: true,

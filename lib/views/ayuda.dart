@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 const _pasos = [
-  ('Pon los nodos', 'Con «Nodo», toca la hoja. A la izquierda van los orígenes y a la derecha los destinos.'),
+  ('Pon los nodos', 'Con «Nodo», toca el lienzo. A la izquierda van los orígenes y a la derecha los destinos.'),
   ('Únelos', 'Con «Unir», toca un nodo y después el otro, o arrastra de uno a otro.'),
   ('Resuelve', 'Toca «Resolver», completa los costos, la oferta y la demanda, y calcula.'),
   ('Mira el resultado', 'Los arcos que se usan quedan resaltados con la cantidad y su costo.'),

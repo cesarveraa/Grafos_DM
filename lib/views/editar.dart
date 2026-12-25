@@ -7,11 +7,11 @@ import 'package:grafos/tema.dart';
 const _colores = [
   Tinta.origen,
   Tinta.destino,
-  Color(0xFF1E7F5C),
-  Color(0xFFD9791A),
-  Color(0xFF7A3FA8),
-  Color(0xFFF2B705),
-  Color(0xFF5A6474),
+  Color(0xFF5B8CFF),
+  Color(0xFFFF9A4D),
+  Color(0xFFFF6FAE),
+  Color(0xFFFFD84D),
+  Color(0xFF9AA3BD),
 ];
 
 Future<void> editarNodo(BuildContext context, ModeloNodo nodo, Color colorDelLado) {

@@ -14,13 +14,22 @@ class MainMenu extends StatefulWidget {
   State<MainMenu> createState() => _MainMenuState();
 }
 
+const _brillos = [
+  Tinta.origen,
+  Tinta.destino,
+  Color(0xFF5B8CFF),
+  Color(0xFFFF6FAE),
+  Color(0xFFFFB84D),
+];
+
 class _NodoSuelto {
   Offset lugar, velocidad;
   final Color color;
-  _NodoSuelto(this.lugar, this.velocidad, this.color);
+  final double radio;
+  _NodoSuelto(this.lugar, this.velocidad, this.color, this.radio);
 }
 
-/// Menú con nodos en movimiento. Al tocar la hoja se agrega otro, unido al más cercano.
+/// Menú con nodos en movimiento. Al tocar el fondo se agrega otro, unido al más cercano.
 class _MainMenuState extends State<MainMenu> with SingleTickerProviderStateMixin {
   final _azar = Random();
   final List<_NodoSuelto> _nodos = [];
@@ -34,7 +43,7 @@ class _MainMenuState extends State<MainMenu> with SingleTickerProviderStateMixin
     super.didChangeDependencies();
     _hoja = MediaQuery.sizeOf(context);
     if (_nodos.isEmpty) {
-      for (int i = 0; i < 7; i++) {
+      for (int i = 0; i < (_hoja.width < 600 ? 8 : 14); i++) {
         _agregar(Offset(_azar.nextDouble() * _hoja.width, _azar.nextDouble() * _hoja.height));
       }
     }
@@ -54,7 +63,8 @@ class _MainMenuState extends State<MainMenu> with SingleTickerProviderStateMixin
     final nuevo = _NodoSuelto(
       lugar,
       Offset(_azar.nextDouble() - 0.5, _azar.nextDouble() - 0.5),
-      _nodos.length.isEven ? Tinta.origen : Tinta.destino,
+      _brillos[_nodos.length % _brillos.length],
+      _hoja.width < 600 ? 7 + _azar.nextDouble() * 8 : 12 + _azar.nextDouble() * 18,
     );
     if (_nodos.isNotEmpty) {
       final cercano = _nodos.reduce((a, b) =>
@@ -89,58 +99,93 @@ class _MainMenuState extends State<MainMenu> with SingleTickerProviderStateMixin
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) => _agregar(d.localPosition),
         child: CustomPaint(
-          painter: const PintorHoja(),
-          child: CustomPaint(
-            painter: _PintorMenu(_nodos, _uniones, _cuadro),
-            child: SafeArea(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(horizontal: angosto ? 24 : 88, vertical: 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Graph-\nMaker',
+          painter: _PintorMenu(_nodos, _uniones, _cuadro),
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Graph-Maker',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: angosto ? 52 : 92,
+                        height: 1,
+                        letterSpacing: -1.5,
+                        fontWeight: FontWeight.w600,
+                        shadows: const [Shadow(color: Tinta.boton, blurRadius: 40)],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: const Text(
+                        'Dibuja un grafo y resuelve el problema de transporte sobre él, con el método de la esquina noroeste.',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: angosto ? 72 : 120,
-                          height: 0.9,
-                          letterSpacing: -3,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                          height: 1.45,
+                          shadows: [Shadow(color: Tinta.noche, blurRadius: 6), Shadow(color: Tinta.noche, blurRadius: 6)],
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: const Text(
-                          'Dibuja un grafo y resuelve el problema de transporte sobre él, con el método de la esquina noroeste.',
-                          style: TextStyle(fontSize: 18, height: 1.45),
-                        ),
-                      ),
-                      const SizedBox(height: 32),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          FilledButton(onPressed: _abrir, child: const Text('Dibujar un grafo')),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Tinta.resaltador,
-                              foregroundColor: Tinta.texto,
-                            ),
-                            onPressed: () => _abrir(ejemplo: true),
-                            child: const Text('Abrir un ejemplo'),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                            onPressed: () => mostrarAyuda(context),
-                            child: const Text('Cómo se usa'),
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
+                    const SizedBox(height: 40),
+                    Wrap(
+                      spacing: angosto ? 16 : 32,
+                      runSpacing: 16,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        _Redondo('Dibujar un grafo', _abrir),
+                        _Redondo('Abrir un ejemplo', () => _abrir(ejemplo: true)),
+                        _Redondo('Cómo se usa', () => mostrarAyuda(context)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Botón con forma de nodo.
+class _Redondo extends StatelessWidget {
+  final String texto;
+  final VoidCallback alTocar;
+  const _Redondo(this.texto, this.alTocar);
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: Color(0x997440EE), blurRadius: 32)],
+      ),
+      child: Material(
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          width: 144,
+          height: 144,
+          decoration: const BoxDecoration(gradient: Tinta.degradado),
+          child: InkWell(
+            onTap: alTocar,
+            child: Center(
+              child: SizedBox(
+                width: 104,
+                child: Text(
+                  texto,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -161,14 +206,13 @@ class _PintorMenu extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final linea = Paint()
-      ..color = Tinta.suave.withAlpha(90)
+      ..color = Tinta.suave.withAlpha(60)
       ..strokeWidth = 2;
     for (final (a, b) in uniones) {
       canvas.drawLine(a.lugar, b.lugar, linea);
     }
     for (final n in nodos) {
-      canvas.drawCircle(n.lugar, 18, Paint()..color = Tinta.papel);
-      canvas.drawCircle(n.lugar, 18, Paint()..color = n.color.withAlpha(150));
+      pintarBola(canvas, n.lugar, n.radio, n.color);
     }
   }
 
