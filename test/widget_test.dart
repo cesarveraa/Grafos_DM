@@ -1,30 +1,32 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:grafos/main.dart';
+import 'package:grafos/models/ModelArco.dart';
+import 'package:grafos/models/ModelGrafo.dart';
+import 'package:grafos/views/matriz_view.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('esquina noroeste: reparte y calcula el costo', (tester) async {
+    ModeloNodo nodo(String nombre) => ModeloNodo(0, 0, 20, Colors.teal, nombre);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(MaterialApp(
+      home: MatrizView(
+        nodosDemanda: [nodo('A'), nodo('B')],
+        nodosOferta: [nodo('C'), nodo('D')],
+        matriz: const [
+          [2, 3],
+          [4, 1],
+        ],
+      ),
+    ));
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    final campos = find.byType(TextField);
+    for (final (i, cantidad) in ['20', '30', '25', '25'].indexed) {
+      await tester.enterText(campos.at(i), cantidad);
+    }
+    await tester.tap(find.byIcon(Icons.calculate));
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // A-C 20, B-C 5, B-D 25: 20*2 + 5*4 + 25*1
+    expect(find.text('Costo Total de Asignación: 85'), findsOneWidget);
   });
 }
