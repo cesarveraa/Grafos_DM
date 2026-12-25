@@ -1,127 +1,194 @@
-import 'dart:ui';
-
-import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:grafos/models/ModelArco.dart';
 import 'package:grafos/models/ModelGrafo.dart';
+import 'package:grafos/tema.dart';
 
-class DibujaNodo extends CustomPainter {
-  final List<ModeloNodo> nodos;
-  final List<ModeloNodo> resultadoNodos;
-  final List<Animation<Color?>> colorAnimations;
+/// Fondo de hoja cuadriculada, que acompaña al lienzo cuando se mueve.
+class PintorHoja extends CustomPainter {
+  final Offset desplazamiento;
+  const PintorHoja([this.desplazamiento = Offset.zero]);
 
-  DibujaNodo(this.nodos, this.resultadoNodos, this.colorAnimations);
+  static const _lado = 24.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    for (int i = 0; i < nodos.length; i++) {
-      final nodo = nodos[i];
-      Paint paint = Paint()
-        ..style = PaintingStyle.fill;
-
-      // Aplica el degradado si está activo
-      if (nodo.esDegradado && nodo.colorDegradado != null && nodo.colorDegradado!.length >= 2) {
-        paint.shader = LinearGradient(
-          colors: nodo.colorDegradado!,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ).createShader(Rect.fromCircle(center: Offset(nodo.x, nodo.y), radius: nodo.radio));
-      } else {
-        paint.color = nodo.color;
-      }
-
-      // Dibuja el círculo del nodo
-      canvas.drawCircle(Offset(nodo.x, nodo.y), nodo.radio, paint);
-
-      // Aplica el borde si tiene grosor
-      if (nodo.bordeAncho > 0) {
-        Paint borderPaint = Paint()
-          ..color = Colors.black
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = nodo.bordeAncho;
-        canvas.drawCircle(Offset(nodo.x, nodo.y), nodo.radio, borderPaint);
-      }
-
-      // Dibuja el nombre del nodo
-      final textStyle = TextStyle(
-        color: Colors.white,
-        fontSize: 12,
-      );
-      final textSpan = TextSpan(
-        text: nodo.nombre,
-        style: textStyle,
-      );
-      final textPainter = TextPainter(
-        text: textSpan,
-        textDirection: TextDirection.ltr,
-      );
-      textPainter.layout(
-        minWidth: 0,
-        maxWidth: nodo.radio * 2,
-      );
-      final offset = Offset(nodo.x - textPainter.width / 2, nodo.y - textPainter.height / 2);
-      textPainter.paint(canvas, offset);
+    final linea = Paint()
+      ..color = Tinta.cuadricula
+      ..strokeWidth = 1;
+    for (double x = desplazamiento.dx % _lado; x < size.width; x += _lado) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linea);
+    }
+    for (double y = desplazamiento.dy % _lado; y < size.height; y += _lado) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linea);
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return true;
-  }
+  bool shouldRepaint(PintorHoja anterior) => anterior.desplazamiento != desplazamiento;
 }
-class DibujoArco extends CustomPainter {
-  final List<ModeloArco> vArco;
-  final List<ModeloArco> resultadoArcos;
-  final List<Animation<Color?>> colorAnimations;
-  final Animation<double> progressAnimation; // Animación de progreso para la conexión
 
-  DibujoArco(this.vArco, this.resultadoArcos, this.colorAnimations, this.progressAnimation);
+class PintorGrafo extends CustomPainter {
+  final List<ModeloNodo> nodos;
+  final List<ModeloArco> arcos;
+  final Offset desplazamiento;
+
+  /// Línea que separa orígenes (izquierda) de destinos (derecha).
+  final double mitad;
+  final bool resuelto;
+  final bool mostrarManijas;
+  final ModeloNodo? inicioArco;
+  final Offset? puntaArco;
+  final Animation<double> avance;
+
+  PintorGrafo({
+    required this.nodos,
+    required this.arcos,
+    required this.desplazamiento,
+    required this.mitad,
+    required this.resuelto,
+    required this.mostrarManijas,
+    required this.inicioArco,
+    required this.puntaArco,
+    required this.avance,
+  }) : super(repaint: avance);
+
+  Color _colorDe(ModeloNodo n) =>
+      n.color ?? (n.x < mitad ? Tinta.origen : Tinta.destino);
 
   @override
   void paint(Canvas canvas, Size size) {
-    Paint pincel = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
+    canvas.translate(desplazamiento.dx, desplazamiento.dy);
 
-    for (var i = 0; i < vArco.length; i++) {
-      var arco = vArco[i];
+    final division = Paint()
+      ..color = Tinta.suave.withAlpha(110)
+      ..strokeWidth = 1.5;
+    for (double y = -desplazamiento.dy; y < size.height - desplazamiento.dy; y += 12) {
+      canvas.drawLine(Offset(mitad, y), Offset(mitad, y + 6), division);
+    }
 
-      // Selecciona el color animado si el arco es parte de la solución
-      if (resultadoArcos.contains(arco)) {
-        int colorIndex = resultadoArcos.indexOf(arco);
-        pincel.color = colorAnimations[colorIndex].value ?? arco.color;
-      } else {
-        pincel.color = arco.color;
+    for (final arco in arcos) {
+      _dibujarArco(canvas, arco);
+    }
+    if (inicioArco != null && puntaArco != null) {
+      canvas.drawLine(
+        inicioArco!.centro,
+        puntaArco!,
+        Paint()
+          ..color = Tinta.suave
+          ..strokeWidth = 2,
+      );
+    }
+    for (final arco in arcos) {
+      _dibujarEtiqueta(canvas, arco);
+    }
+    for (final nodo in nodos) {
+      _dibujarNodo(canvas, nodo);
+    }
+  }
+
+  void _dibujarArco(Canvas canvas, ModeloArco arco) {
+    final usado = resuelto && arco.cantidad > 0;
+    final trazo = arco.trazo;
+    if (usado) {
+      final medida = trazo.computeMetrics().firstOrNull;
+      if (medida != null) {
+        canvas.drawPath(
+          medida.extractPath(0, medida.length * avance.value),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 14
+            ..color = Tinta.resaltador,
+        );
       }
+    }
+    canvas.drawPath(
+      trazo,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = usado ? 2.5 : 2
+        ..color = resuelto && !usado ? Tinta.suave.withAlpha(70) : Tinta.texto,
+    );
+    if (mostrarManijas) {
+      canvas.drawCircle(arco.centro, 8, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        arco.centro,
+        8,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..color = Tinta.origen,
+      );
+    }
+  }
 
-      Offset origen = Offset(arco.origen.x, arco.origen.y);
-      Offset destino = Offset(arco.destino.x, arco.destino.y);
-      Offset controlPoint = arco.puntoControl;
+  void _dibujarEtiqueta(Canvas canvas, ModeloArco arco) {
+    if (resuelto && arco.cantidad == 0) return;
+    final texto = _texto(
+      resuelto ? '${arco.cantidad} × ${arco.costo}' : '${arco.costo}',
+      Tinta.texto,
+      15,
+    );
+    final caja = Rect.fromCenter(
+      center: arco.lugarEtiqueta,
+      width: texto.width + 14,
+      height: texto.height + 6,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(caja, const Radius.circular(4)),
+      Paint()..color = resuelto ? Tinta.resaltador : Tinta.papel,
+    );
+    texto.paint(canvas, caja.topLeft + const Offset(7, 3));
+  }
 
-      // Crear el camino del arco con una curva cuadrática de Bézier
-      Path path = Path()
-        ..moveTo(origen.dx, origen.dy)
-        ..quadraticBezierTo(controlPoint.dx, controlPoint.dy, destino.dx, destino.dy);
+  void _dibujarNodo(Canvas canvas, ModeloNodo nodo) {
+    final color = _colorDe(nodo);
+    final relleno = Paint()..color = color;
+    if (nodo.colorFinal != null) {
+      relleno.shader = LinearGradient(
+        colors: [color, nodo.colorFinal!],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(Rect.fromCircle(center: nodo.centro, radius: nodo.radio));
+    }
+    if (nodo == inicioArco) {
+      canvas.drawCircle(nodo.centro, nodo.radio + 8, Paint()..color = Tinta.resaltador);
+    }
+    canvas.drawCircle(nodo.centro, nodo.radio, relleno);
+    if (nodo.bordeAncho > 0) {
+      canvas.drawCircle(
+        nodo.centro,
+        nodo.radio,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = nodo.bordeAncho
+          ..color = Tinta.texto,
+      );
+    }
 
-      if (resultadoArcos.contains(arco)) {
-        // Extraer el camino parcial basado en el progreso de la animación
-        PathMetric pathMetric = path.computeMetrics().first;
-        Path partialPath = pathMetric.extractPath(0, pathMetric.length * progressAnimation.value);
-        canvas.drawPath(partialPath, pincel);
-      } else {
-        canvas.drawPath(path, pincel); // Dibuja el arco completo si no es parte de la solución
-      }
+    // Si el nombre no entra en el círculo, va debajo.
+    final claro = color.computeLuminance() > 0.45;
+    var nombre = _texto(nodo.nombre, claro ? Tinta.texto : Colors.white, 16);
+    var lugar = nodo.centro - Offset(nombre.width / 2, nombre.height / 2);
+    if (nombre.width > nodo.radio * 2 - 8) {
+      nombre = _texto(nodo.nombre, Tinta.texto, 14);
+      lugar = nodo.centro + Offset(-nombre.width / 2, nodo.radio + 5);
+    }
+    nombre.paint(canvas, lugar);
+  }
 
-      // Dibujar el peso del arco en el punto de control
-      TextPainter textPainter = TextPainter(
-        text: TextSpan(style: TextStyle(color: pincel.color, fontSize: 16), text: arco.peso),
-        textAlign: TextAlign.center,
+  TextPainter _texto(String texto, Color color, double tamano) => TextPainter(
+        text: TextSpan(
+          text: texto,
+          style: TextStyle(
+            fontFamily: 'Archivo',
+            fontSize: tamano,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
-      textPainter.paint(canvas, Offset(controlPoint.dx, controlPoint.dy - 20));
-    }
-  }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(PintorGrafo anterior) => true;
 }

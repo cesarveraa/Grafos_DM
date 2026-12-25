@@ -1,25 +1,23 @@
 # Graph-Maker
 
-App en Flutter para dibujar grafos con el dedo o el mouse y resolver sobre ellos un problema de transporte con el método de la esquina noroeste. La hice en noviembre de 2024 para la universidad.
+Dibuja un grafo y resuelve sobre él un problema de transporte con el método de la esquina noroeste. Está hecho en Flutter y funciona en el navegador y en el celular.
 
-![A la izquierda, la matriz con el reparto y su costo; a la derecha, el grafo con los arcos elegidos](docs/asignacion.png)
+**[Probarlo en línea](https://cesarveraa.github.io/Grafos_DM/)** (con «Abrir un ejemplo» ves todo el recorrido)
+
+![Grafo resuelto, con los arcos usados resaltados y el costo total](docs/resultado.png)
 
 ## Qué hace
 
-- **Dibujar:** se agregan, mueven y borran nodos, y se unen con arcos curvos que se pueden deformar.
-- **Personalizar:** nombre, tamaño, borde y color (sólido o degradado) de cada nodo, y el peso de cada arco.
-- **Resolver:** los nodos de la mitad izquierda de la pantalla son las filas de la matriz y los de la derecha las columnas. Se ingresan las cantidades de cada uno, la app reparte y calcula el costo total.
-- **Volver al dibujo:** el grafo queda solo con los arcos que se usan y la cantidad que lleva cada uno.
+- **Dibujar:** agrega nodos y únelos tocando o arrastrando. Los de la izquierda son orígenes y los de la derecha, destinos.
+- **Acomodar:** mueve los nodos, curva los arcos y cambia nombre, tamaño, borde y color.
+- **Resolver:** la tabla de transporte ya trae los costos del grafo. Se completan la oferta y la demanda, y calcula el reparto y el costo total.
+- **Ver el resultado:** al volver al grafo, los arcos que se usan quedan resaltados con la cantidad y su costo.
 
-## Cómo usarla
+| Tabla de transporte | Inicio | En el celular |
+| :---: | :---: | :---: |
+| ![Tabla resuelta](docs/tabla.png) | ![Pantalla de inicio](docs/inicio.png) | <img src="docs/celular.png" alt="Grafo en el celular" width="200"> |
 
-1. Con **+**, toca la pantalla para crear nodos a cada lado.
-2. Con la **flecha**, toca el nodo de la izquierda y después el de la derecha para unirlos. Cada arco empieza con peso 10.
-3. Con el **recuadro punteado**, toca un arco para cambiar su peso.
-4. Abre la matriz con el ícono de cuadrícula, escribe las cantidades y toca la calculadora.
-5. Toca **Volver con Resultados**.
-
-## Correrla
+## Correrlo
 
 ```bash
 flutter pub get
@@ -27,22 +25,30 @@ flutter run -d chrome   # o un celular conectado
 flutter test
 ```
 
-Se probó en el navegador con Flutter 3.44.
+Se probó en Chrome, en tamaño de escritorio y de celular, con Flutter 3.44.
 
 ## Límites
 
-- La esquina noroeste da un reparto válido, no necesariamente el más barato: no mira los costos al asignar.
-- La suma de cantidades de los dos lados debería ser igual. Si no lo es, lo que sobra queda sin asignar.
+- La esquina noroeste da un reparto válido, pero no siempre el más barato: no mira los costos al asignar.
+- Si la oferta y la demanda no suman lo mismo, reparte lo que alcanza y avisa la diferencia.
 - El grafo no se guarda al cerrar la app.
 
 ## Código
 
 | Archivo | Contenido |
 | --- | --- |
-| `lib/views/home.dart` | Lienzo y herramientas de dibujo |
-| `lib/views/matriz_view.dart` | Matriz, reparto y costo |
-| `lib/views/main_menu.dart` | Menú con nodos en movimiento |
-| `lib/drawer/dibujos.dart` | Dibujo de nodos y arcos |
+| `lib/algorithm/northwest.dart` | Reparto y costo total |
+| `lib/views/home.dart` | Lienzo y herramientas |
+| `lib/views/matriz_view.dart` | Tabla de transporte |
+| `lib/views/editar.dart` | Edición de nodos y costos |
+| `lib/drawer/dibujos.dart` | Dibujo de la hoja, los nodos y los arcos |
+| `lib/tema.dart` | Colores y tipografía |
+
+## Historia
+
+Nació en noviembre de 2024 como trabajo de la universidad. En 2026 se agregó un diseño nuevo, los costos editables en la tabla, el ejemplo y las pruebas.
+
+La tipografía es [Archivo](https://github.com/Omnibus-Type/Archivo), con licencia OFL ([texto](fuentes/OFL.txt)).
 
 ## Contacto
 

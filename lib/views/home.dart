@@ -1,641 +1,503 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:grafos/drawer/dibujos.dart';
 import 'package:grafos/models/ModelArco.dart';
 import 'package:grafos/models/ModelGrafo.dart';
+import 'package:grafos/tema.dart';
+import 'package:grafos/views/ayuda.dart';
+import 'package:grafos/views/editar.dart';
 import 'package:grafos/views/matriz_view.dart';
 
+enum Herramienta {
+  nodo('Nodo', Icons.add_circle_outline, 'Toca la hoja para agregar un nodo.'),
+  unir('Unir', Icons.timeline, 'Toca un nodo y después otro, o arrastra entre los dos.'),
+  mover('Mover', Icons.open_with, 'Arrastra un nodo para cambiarlo de lugar.'),
+  curvar('Curvar', Icons.gesture, 'Arrastra el círculo de un arco para curvarlo.'),
+  editar('Editar', Icons.edit_outlined, 'Toca un nodo o el costo de un arco para cambiarlo.'),
+  borrar('Borrar', Icons.delete_outline, 'Toca un nodo o el costo de un arco para borrarlo.'),
+  lienzo('Lienzo', Icons.pan_tool_outlined, 'Arrastra para mover toda la hoja.');
+
+  final String nombre;
+  final IconData icono;
+  final String pista;
+  const Herramienta(this.nombre, this.icono, this.pista);
+}
+
 class Home extends StatefulWidget {
-  const Home({super.key});
+  final bool conEjemplo;
+  const Home({super.key, this.conEjemplo = false});
 
   @override
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> with TickerProviderStateMixin  {
-  List<ModeloNodo> vNodo = [];
-  List<ModeloArco> vArco = [];
-  List<ModeloNodo> resultadoNodos = [];
-  List<ModeloArco> resultadoArcos = [];
-    late AnimationController _progressController; // Nuevo controlador para animar el progreso de conexión
-late Animation<double>  _progressAnimation;
-  int idNodo = 1;
-  int modo = -1;
-  bool flagOrigen = false;
-  int nodoOrigen = -1;
-  ModeloNodo? nodoSeleccionado;
-  ModeloArco? arcoSeleccionado;
-  Offset canvasOffset = Offset.zero;
-  Offset initialFocalPoint = Offset.zero;
+class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
+  final List<ModeloNodo> _nodos = [];
+  final List<ModeloArco> _arcos = [];
 
-  // Definir listas y matriz para nodos de demanda y oferta
-  List<ModeloNodo> nodosDemanda = [];
-  List<ModeloNodo> nodosOferta = [];
-  List<List<int>> matriz = [];
+  /// Oferta de cada origen y demanda de cada destino, para no volver a escribirlas.
+  final Map<ModeloNodo, int> _cantidades = {};
 
-  late AnimationController _controller;
-  
-  late Animation<Color?> _colorAnimation;
-  bool hasResult = false;
+  var _herramienta = Herramienta.nodo;
+  bool _resuelto = false;
+  Size _hoja = Size.zero;
+  Offset _desplazamiento = Offset.zero;
+  ModeloNodo? _inicioArco;
+  Offset? _puntaArco;
+  ModeloNodo? _nodoArrastrado;
+  ModeloArco? _arcoArrastrado;
+
+  late final _avance = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+
+  double get _mitad => _hoja.width / 2;
+  bool _esOrigen(ModeloNodo n) => n.x < _mitad;
 
   @override
   void initState() {
     super.initState();
-
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat(reverse: true);
-    
-    _colorAnimation = ColorTween(
-      begin: Colors.redAccent,
-      end: Colors.red.shade900,
-    ).animate(_controller);
-
-    _progressController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 3),
-    )..addListener(() {
-        setState(() {});
-      });
-    
-    _progressAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(_progressController);
+    if (widget.conEjemplo) {
+      // El ejemplo se acomoda al tamaño de la hoja, que se conoce tras el primer cuadro.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _cargarEjemplo());
+    }
   }
- @override
+
+  @override
   void dispose() {
-    _controller.dispose();
-    _progressController.dispose();
+    _avance.dispose();
     super.dispose();
   }
-  @override
-   Widget build(BuildContext context) {
-    final colorAnimations = List<Animation<Color?>>.generate(
-      resultadoNodos.length,
-      (_) => _colorAnimation,
-    );
 
+  void _cargarEjemplo() {
+    ModeloNodo nodo(String nombre, double x, double y, int cantidad) {
+      final n = ModeloNodo(_hoja.width * x, _hoja.height * y, nombre);
+      _cantidades[n] = cantidad;
+      return n;
+    }
+
+    setState(() {
+      _vaciar();
+      final origenes = [nodo('A', .2, .22, 20), nodo('B', .2, .5, 30), nodo('C', .2, .78, 25)];
+      final destinos = [nodo('1', .8, .22, 15), nodo('2', .8, .5, 35), nodo('3', .8, .78, 25)];
+      const costos = [
+        [8, 6, 10],
+        [9, 12, 13],
+        [14, 9, 16],
+      ];
+      _nodos.addAll([...origenes, ...destinos]);
+      for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+          _arcos.add(ModeloArco(origenes[i], destinos[j], costos[i][j]));
+        }
+      }
+      _herramienta = Herramienta.mover;
+    });
+  }
+
+  void _vaciar() {
+    _nodos.clear();
+    _arcos.clear();
+    _cantidades.clear();
+    _quitarResultado();
+    _inicioArco = null;
+    _desplazamiento = Offset.zero;
+  }
+
+  void _quitarResultado() {
+    _resuelto = false;
+    for (final a in _arcos) {
+      a.cantidad = 0;
+    }
+  }
+
+  void _avisar(String texto) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(texto), behavior: SnackBarBehavior.floating));
+  }
+
+  // Buscar lo que se tocó
+
+  ModeloNodo? _nodoEn(Offset p) {
+    for (final n in _nodos.reversed) {
+      if ((n.centro - p).distance <= n.radio + 6) return n;
+    }
+    return null;
+  }
+
+  ModeloArco? _arcoEn(Offset p) {
+    for (final a in _arcos.reversed) {
+      if ((a.lugarEtiqueta - p).distance <= 22) return a;
+    }
+    for (final a in _arcos.reversed) {
+      final medida = a.trazo.computeMetrics().firstOrNull;
+      if (medida == null) continue;
+      for (double d = 0; d <= medida.length; d += 6) {
+        if ((medida.getTangentForOffset(d)!.position - p).distance <= 9) return a;
+      }
+    }
+    return null;
+  }
+
+  String _nombreNuevo(bool origen) {
+    final usados = _nodos.map((n) => n.nombre).toSet();
+    for (int i = 0;; i++) {
+      final nombre = origen
+          ? String.fromCharCode(65 + i % 26) + (i < 26 ? '' : '${i ~/ 26}')
+          : '${i + 1}';
+      if (!usados.contains(nombre)) return nombre;
+    }
+  }
+
+  // Gestos
+
+  void _alTocar(Offset p) {
+    final nodo = _nodoEn(p);
+    switch (_herramienta) {
+      case Herramienta.nodo:
+        if (nodo != null) {
+          _nodoArrastrado = nodo;
+          return;
+        }
+        setState(() {
+          _quitarResultado();
+          _nodos.add(ModeloNodo(p.dx, p.dy, _nombreNuevo(p.dx < _mitad)));
+        });
+      case Herramienta.unir:
+        setState(() {
+          if (nodo == null) {
+            _inicioArco = null;
+          } else if (_inicioArco == null || _inicioArco == nodo) {
+            _inicioArco = _inicioArco == nodo ? null : nodo;
+          } else {
+            _unir(_inicioArco!, nodo);
+          }
+        });
+      case Herramienta.mover:
+        _nodoArrastrado = nodo;
+      case Herramienta.curvar:
+        for (final a in _arcos) {
+          if ((a.centro - p).distance <= 22) _arcoArrastrado = a;
+        }
+      case Herramienta.editar:
+        _editar(nodo, nodo == null ? _arcoEn(p) : null);
+      case Herramienta.borrar:
+        final arco = nodo == null ? _arcoEn(p) : null;
+        if (nodo == null && arco == null) return;
+        setState(() {
+          _quitarResultado();
+          _arcos.removeWhere((a) => a == arco || a.origen == nodo || a.destino == nodo);
+          _nodos.remove(nodo);
+          _cantidades.remove(nodo);
+        });
+      case Herramienta.lienzo:
+        break;
+    }
+  }
+
+  void _alArrastrar(Offset p, Offset delta) {
+    setState(() {
+      if (_herramienta == Herramienta.lienzo) {
+        _desplazamiento += delta;
+      } else if (_nodoArrastrado != null) {
+        final n = _nodoArrastrado!;
+        final antes = _esOrigen(n);
+        n.x += delta.dx;
+        n.y += delta.dy;
+        if (antes != _esOrigen(n)) _quitarResultado();
+      } else if (_arcoArrastrado != null) {
+        _arcoArrastrado!.curva += delta;
+      } else if (_inicioArco != null) {
+        _puntaArco = p;
+      }
+    });
+  }
+
+  void _alSoltar() {
+    setState(() {
+      if (_puntaArco != null && _inicioArco != null) {
+        final fin = _nodoEn(_puntaArco!);
+        if (fin != null && fin != _inicioArco) {
+          _unir(_inicioArco!, fin);
+        } else if (fin == null) {
+          _inicioArco = null;
+        }
+      }
+      _puntaArco = null;
+      _nodoArrastrado = null;
+      _arcoArrastrado = null;
+    });
+  }
+
+  void _unir(ModeloNodo a, ModeloNodo b) {
+    _inicioArco = null;
+    if (_arcos.any((arco) => arco.une(a, b))) {
+      _avisar('${a.nombre} y ${b.nombre} ya están unidos.');
+      return;
+    }
+    _quitarResultado();
+    // Entre lados distintos, el arco siempre sale del origen.
+    final alReves = !_esOrigen(a) && _esOrigen(b);
+    _arcos.add(alReves ? ModeloArco(b, a, 10) : ModeloArco(a, b, 10));
+  }
+
+  Future<void> _editar(ModeloNodo? nodo, ModeloArco? arco) async {
+    if (nodo != null) {
+      await editarNodo(context, nodo, _esOrigen(nodo) ? Tinta.origen : Tinta.destino);
+    } else if (arco != null) {
+      final costo = await editarCosto(context, arco);
+      if (costo == null) return;
+      if (costo != arco.costo) _quitarResultado();
+      arco.costo = costo;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _resolver() async {
+    int deArribaAbajo(ModeloNodo a, ModeloNodo b) => a.y.compareTo(b.y);
+    final origenes = _nodos.where(_esOrigen).toList()..sort(deArribaAbajo);
+    final destinos = _nodos.where((n) => !_esOrigen(n)).toList()..sort(deArribaAbajo);
+    if (origenes.isEmpty || destinos.isEmpty) {
+      _avisar('Hace falta al menos un nodo a cada lado de la línea.');
+      return;
+    }
+
+    ModeloArco? entre(ModeloNodo o, ModeloNodo d) =>
+        _arcos.where((a) => a.une(o, d)).firstOrNull;
+
+    final resultado = await Navigator.of(context).push(
+      MaterialPageRoute<Resultado>(
+        builder: (_) => MatrizView(
+          origenes: origenes,
+          destinos: destinos,
+          costos: [
+            for (final o in origenes) [for (final d in destinos) entre(o, d)?.costo]
+          ],
+          oferta: [for (final o in origenes) _cantidades[o]],
+          demanda: [for (final d in destinos) _cantidades[d]],
+        ),
+      ),
+    );
+    if (resultado == null || !mounted) return;
+
+    setState(() {
+      _quitarResultado();
+      for (int i = 0; i < origenes.length; i++) {
+        _cantidades[origenes[i]] = resultado.oferta[i];
+        for (int j = 0; j < destinos.length; j++) {
+          _cantidades[destinos[j]] = resultado.demanda[j];
+          var arco = entre(origenes[i], destinos[j]);
+          if (arco == null) {
+            arco = ModeloArco(origenes[i], destinos[j], 0);
+            _arcos.add(arco);
+          }
+          arco
+            ..costo = resultado.costos[i][j]
+            ..cantidad = resultado.reparto[i][j];
+        }
+      }
+      _resuelto = true;
+      _inicioArco = null;
+    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _avance.value = 1;
+    } else {
+      _avance.forward(from: 0);
+    }
+  }
+
+  Future<void> _borrarTodo() async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Borrar todo el grafo?'),
+        content: const Text('Se pierden los nodos, los arcos y las cantidades.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Tinta.destino),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Borrar todo'),
+          ),
+        ],
+      ),
+    );
+    if (seguro == true && mounted) setState(_vaciar);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Graficador", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-        backgroundColor: Colors.blueAccent,
+        title: const Text('Graph-Maker'),
         actions: [
-          IconButton(
-            icon: Icon(Icons.grid_on, color: Colors.white),
-            onPressed: () => mostrarMatrizAdyacencia(context),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'Ayuda') {
-                _mostrarAyuda();
-              } else if (value == 'Acerca de') {
-                _mostrarAcercaDe();
-              }
-            },
-            itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-              const PopupMenuItem<String>(
-                value: 'Ayuda',
-                child: Text('Ayuda'),
-              ),
-              const PopupMenuItem<String>(
-                value: 'Acerca de',
-                child: Text('Acerca de'),
+          FilledButton(onPressed: _resolver, child: const Text('Resolver')),
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Más opciones',
+            onSelected: (accion) => accion(),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: _cargarEjemplo, child: const Text('Cargar el ejemplo')),
+              PopupMenuItem(value: () => mostrarAyuda(context), child: const Text('Cómo se usa')),
+              PopupMenuItem(
+                value: _borrarTodo,
+                enabled: _nodos.isNotEmpty,
+                child: const Text('Borrar todo'),
               ),
             ],
           ),
         ],
       ),
-      drawer: _buildDrawer(),
-      body: InteractiveViewer(
-        boundaryMargin: EdgeInsets.all(20.0),
-        minScale: 0.5,
-        maxScale: 3.0,
-        child: GestureDetector(
-          onPanStart: (details) {
-            if (modo == 8) {
-              initialFocalPoint = details.localPosition;
-            }
-          },
-          onPanUpdate: (details) {
-            if (modo == 8) {
-              setState(() {
-                canvasOffset += details.delta;
-              });
-            }
-          },
-          child: Transform.translate(
-            offset: canvasOffset,
-            child: Stack(
-              children: [
-                CustomPaint(
-                  painter: DibujoArco(vArco, resultadoArcos, colorAnimations, _progressAnimation),
-                ),
-                CustomPaint(
-                  painter: DibujaNodo(vNodo, resultadoNodos, colorAnimations),
-                ),
-                _buildGestureDetector(),
-              ],
-            ),
-          ),
-        ),
-      ),
-      bottomNavigationBar: _buildBottomAppBar(),
-    );
-  }
-
-  void _mostrarAyuda() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text("Ayuda"),
-          content: Text("Aquí puedes obtener información sobre cómo utilizar esta aplicación."),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text("Cerrar"),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _mostrarAcercaDe() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text("Acerca de"),
-          content: Text("Aplicación de graficación interactiva para gestionar nodos y arcos."),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text("Cerrar"),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void mostrarMatrizAdyacencia(BuildContext context) async {
-    nodosDemanda = vNodo.where((nodo) => nodo.x < MediaQuery.of(context).size.width / 2).toList();
-    nodosOferta = vNodo.where((nodo) => nodo.x >= MediaQuery.of(context).size.width / 2).toList();
-
-    matriz = List.generate(
-      nodosDemanda.length,
-      (_) => List.generate(nodosOferta.length, (_) => 0),
-    );
-
-    for (var arco in vArco) {
-      int row = nodosDemanda.indexOf(arco.origen);
-      int col = nodosOferta.indexOf(arco.destino);
-      if (row >= 0 && col >= 0) {
-        matriz[row][col] = int.tryParse(arco.peso) ?? 0;
-      }
-    }
-
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => MatrizView(
-          nodosDemanda: nodosDemanda,
-          nodosOferta: nodosOferta,
-          matriz: matriz,
-        ),
-      ),
-    );
-
-    if (result != null) {
-      setState(() {
-        resultadoNodos = result['nodos'] ?? [];
-        resultadoArcos = result['arcos'] ?? [];
-        hasResult = true;
-
-        vArco.forEach((arco) {
-          arco.esSolucion = resultadoArcos.contains(arco);
-        });
-
-        vArco = resultadoArcos;
-      });
-
-      _progressController.forward(from: 0); // Inicia la animación de conexión
-    }
-  }
-
-  
-
-  Widget _buildDrawer() {
-    return Drawer(
-      child: ListView(
-        padding: EdgeInsets.zero,
+      body: Column(
         children: [
-          DrawerHeader(
-            decoration: BoxDecoration(color: Colors.blueAccent),
-            child: Text(
-              'Menú de Opciones',
-              style: TextStyle(color: Colors.white, fontSize: 24),
-            ),
-          ),
-          ListTile(
-            leading: Icon(Icons.delete, color: Colors.red),
-            title: Text('Borrar Todo'),
-            onTap: () {
-              setState(() {
-                vNodo.clear();
-                vArco.clear();
-                resultadoNodos.clear();
-                resultadoArcos.clear();
-                hasResult = false;
-              });
-              Navigator.of(context).pop();
-            },
-          ),
+          _barraDePista(),
+          Expanded(child: LayoutBuilder(builder: (context, espacio) {
+            _hoja = espacio.biggest;
+            return _lienzo();
+          })),
         ],
       ),
+      bottomNavigationBar: _barraDeHerramientas(),
     );
   }
 
-  Widget _buildBottomAppBar() {
-    return BottomAppBar(
-      color: Colors.teal.shade900,
+  Widget _barraDePista() {
+    final total = _arcos.fold(0, (suma, a) => suma + a.cantidad * a.costo);
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      color: _resuelto ? Tinta.resaltador : Colors.white,
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          _buildActionButton(Icons.add, 1),
-          _buildActionButton(Icons.delete, 2),
-          _buildActionButton(Icons.move_down_rounded, 3),
-          _buildActionButton(Icons.arrow_back, 4),
-          _buildActionButton(Icons.adjust, 5),
-          _buildActionButton(Icons.select_all, 7),
-          _buildActionButton(Icons.open_with, 8), // Botón para mover el canvas completo
+          Expanded(
+            child: Text(
+              _resuelto ? 'Costo total: $total' : _herramienta.pista,
+              style: TextStyle(
+                fontSize: _resuelto ? 18 : 15,
+                fontWeight: _resuelto ? FontWeight.w800 : FontWeight.w400,
+              ),
+            ),
+          ),
+          if (_resuelto)
+            TextButton(
+              onPressed: () => setState(_quitarResultado),
+              child: const Text('Ver todos los arcos'),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildActionButton(IconData icon, int actionMode) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-      child: CircleAvatar(
-        backgroundColor: (modo == actionMode) ? Colors.white : Colors.teal,
-        child: IconButton(
-          onPressed: () {
-            setState(() {
-              modo = actionMode;
-            });
-          },
-          icon: Icon(icon),
+  Widget _lienzo() {
+    Offset enHoja(Offset p) => p - _desplazamiento;
+    return ClipRect(
+      child: InteractiveViewer(
+        panEnabled: false,
+        minScale: 1,
+        maxScale: 3,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanDown: (d) => _alTocar(enHoja(d.localPosition)),
+          onPanUpdate: (d) => _alArrastrar(enHoja(d.localPosition), d.delta),
+          onPanEnd: (_) => _alSoltar(),
+          onPanCancel: _alSoltar,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: PintorHoja(_desplazamiento),
+            foregroundPainter: PintorGrafo(
+              nodos: _nodos,
+              arcos: _arcos,
+              desplazamiento: _desplazamiento,
+              mitad: _mitad,
+              resuelto: _resuelto,
+              mostrarManijas: _herramienta == Herramienta.curvar,
+              inicioArco: _inicioArco,
+              puntaArco: _puntaArco,
+              avance: _avance,
+            ),
+            child: Transform.translate(
+              offset: Offset(_desplazamiento.dx, 0),
+              child: const Padding(
+                padding: EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _Lado('Orígenes', Tinta.origen)),
+                    Expanded(child: _Lado('Destinos', Tinta.destino)),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildGestureDetector() {
-    return GestureDetector(
-      onPanDown: (details) {
-        Offset position = details.localPosition;
-        if (modo == 1) {
-          setState(() {
-            vNodo.add(ModeloNodo(
-              position.dx,
-              position.dy,
-              20,
-              Colors.teal,
-              idNodo.toString(),
-            ));
-            idNodo++;
-          });
-        } else if (modo == 2) {
-          setState(() {
-            int pos = tocoNodo(position.dx, position.dy);
-            if (pos >= 0) {
-              vNodo.removeAt(pos);
-            } else {
-              int arcoIndex = tocoArco(position.dx, position.dy);
-              if (arcoIndex >= 0) {
-                vArco.removeAt(arcoIndex);
-              }
-            }
-          });
-        } else if (modo == 4) {
-          int pos = tocoNodo(position.dx, position.dy);
-          if (pos >= 0 && !flagOrigen) {
-            flagOrigen = true;
-            nodoOrigen = pos;
-          } else if (pos >= 0 && flagOrigen) {
-            setState(() {
-              ModeloNodo destino = vNodo[pos];
-              ModeloNodo origen = vNodo[nodoOrigen];
-              Offset puntoControl = Offset(
-                (origen.x + destino.x) / 2,
-                (origen.y + destino.y) / 2 - 50,
-              );
-              vArco.add(ModeloArco(origen, destino, "10", puntoControl));
-              flagOrigen = false;
-            });
-          }
-        } else if (modo == 5) {
-          for (var arco in vArco) {
-            double dist = sqrt(
-                pow(position.dx - arco.puntoControl.dx, 2) +
-                    pow(position.dy - arco.puntoControl.dy, 2));
-            if (dist < 20) {
-              setState(() {
-                arcoSeleccionado = arco;
-                modo = 6;
-              });
-              break;
-            }
-          }
-        } else if (modo == 7) {
-          int pos = tocoNodo(position.dx, position.dy);
-          if (pos >= 0) {
-            nodoSeleccionado = vNodo[pos];
-            mostrarDialogoPersonalizacionNodo();
-          } else {
-            int arcoIndex = tocoArco(position.dx, position.dy);
-            if (arcoIndex >= 0) {
-              arcoSeleccionado = vArco[arcoIndex];
-              mostrarDialogoPersonalizacionArco();
-            }
-          }
-        }
-      },
-      onPanUpdate: (details) {
-        Offset position = details.localPosition;
-        if (modo == 6 && arcoSeleccionado != null) {
-          setState(() {
-            arcoSeleccionado!.puntoControl = position;
-          });
-        } else if (modo == 3) {
-          int pos = tocoNodo(position.dx, position.dy);
-          if (pos >= 0) {
-            setState(() {
-              vNodo[pos].x = position.dx;
-              vNodo[pos].y = position.dy;
-            });
-          }
-        }
-      },
-    );
-  }
-
-  int tocoNodo(double x, double y) {
-    for (int i = 0; i < vNodo.length; i++) {
-      double dist = sqrt(pow(x - vNodo[i].x, 2) + pow(y - vNodo[i].y, 2));
-      if (dist <= vNodo[i].radio) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  int tocoArco(double x, double y) {
-    for (int i = 0; i < vArco.length; i++) {
-      double dist = sqrt(pow(x - vArco[i].puntoControl.dx, 2) + pow(y - vArco[i].puntoControl.dy, 2));
-      if (dist < 20) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  void mostrarDialogoPersonalizacionNodo() {
-  double nuevoRadio = nodoSeleccionado?.radio ?? 20;
-  String nuevoNombre = nodoSeleccionado?.nombre ?? "";
-  Color nuevoColorInicial = nodoSeleccionado?.color ?? Colors.teal;
-  Color nuevoColorFinal = Colors.blue;
-  bool esDegradado = nodoSeleccionado?.esDegradado ?? false;
-  double bordeAncho = nodoSeleccionado?.bordeAncho ?? 1.0;
-
-  showDialog(
-    context: context,
-    builder: (BuildContext context) {
-      return AlertDialog(
-        title: Text('Personalizar Nodo'),
-        content: StatefulBuilder(
-          builder: (BuildContext context, StateSetter setState) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
+  Widget _barraDeHerramientas() {
+    return Material(
+      color: Tinta.texto,
+      child: SafeArea(
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Row(
               children: [
-                // Nombre del Nodo
-                TextField(
-                  onChanged: (value) => nuevoNombre = value,
-                  decoration: InputDecoration(labelText: 'Nombre del Nodo'),
-                  controller: TextEditingController(text: nuevoNombre),
-                ),
-                SizedBox(height: 10),
-
-                // Tamaño del Nodo
-                Text('Tamaño del Nodo: ${nuevoRadio.toInt()}'),
-                Slider(
-                  min: 10,
-                  max: 50,
-                  value: nuevoRadio,
-                  onChanged: (value) {
-                    setState(() {
-                      nuevoRadio = value;
-                    });
-                  },
-                ),
-                SizedBox(height: 10),
-
-                // Selector de Borde
-                Text('Estilo de Borde'),
-                DropdownButton<double>(
-                  value: bordeAncho,
-                  items: [
-                    DropdownMenuItem(value: 0.0, child: Text('Sin borde')),
-                    DropdownMenuItem(value: 1.0, child: Text('Borde normal')),
-                    DropdownMenuItem(value: 3.0, child: Text('Borde grueso')),
-                  ],
-                  onChanged: (value) {
-                    setState(() {
-                      bordeAncho = value ?? 1.0;
-                    });
-                  },
-                ),
-                SizedBox(height: 10),
-
-                // Color del Nodo y Degradado
-                Row(
-                  children: [
-                    Text('Color del Nodo'),
-                    Switch(
-                      value: esDegradado,
-                      onChanged: (value) {
-                        setState(() {
-                          esDegradado = value;
-                        });
-                      },
-                    ),
-                    Text(esDegradado ? 'Degradado' : 'Sólido'),
-                  ],
-                ),
-                if (!esDegradado)
-                  GestureDetector(
-                    onTap: () async {
-                      Color? colorSeleccionado = await mostrarSelectorDeColor();
-                      if (colorSeleccionado != null) {
-                        setState(() {
-                          nuevoColorInicial = colorSeleccionado;
-                        });
-                      }
-                    },
-                    child: Container(
-                      width: 50,
-                      height: 50,
-                      color: nuevoColorInicial,
-                      margin: EdgeInsets.only(top: 10),
-                    ),
-                  ),
-                if (esDegradado)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      Column(
-                        children: [
-                          Text('Color Inicial'),
-                          GestureDetector(
-                            onTap: () async {
-                              Color? colorSeleccionado = await mostrarSelectorDeColor();
-                              if (colorSeleccionado != null) {
-                                setState(() {
-                                  nuevoColorInicial = colorSeleccionado;
-                                });
-                              }
-                            },
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              color: nuevoColorInicial,
-                              margin: EdgeInsets.only(top: 10),
-                            ),
+                for (final h in Herramienta.values)
+                  Expanded(
+                    child: Semantics(
+                      selected: h == _herramienta,
+                      child: InkWell(
+                        onTap: () => setState(() {
+                          _herramienta = h;
+                          _inicioArco = null;
+                        }),
+                        child: Ink(
+                          height: 64,
+                          color: h == _herramienta ? Colors.white : null,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(h.icono, color: h == _herramienta ? Tinta.texto : Colors.white),
+                              const SizedBox(height: 4),
+                              Text(
+                                h.nombre,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: h == _herramienta ? Tinta.texto : Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                      Column(
-                        children: [
-                          Text('Color Final'),
-                          GestureDetector(
-                            onTap: () async {
-                              Color? colorSeleccionado = await mostrarSelectorDeColor();
-                              if (colorSeleccionado != null) {
-                                setState(() {
-                                  nuevoColorFinal = colorSeleccionado;
-                                });
-                              }
-                            },
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              color: nuevoColorFinal,
-                              margin: EdgeInsets.only(top: 10),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
               ],
-            );
-          },
-        ),
-        actions: [
-          TextButton(
-            child: Text("Guardar"),
-            onPressed: () {
-              // Aplicar los valores directamente en el nodo seleccionado
-              setState(() {
-                nodoSeleccionado?.nombre = nuevoNombre;
-                nodoSeleccionado?.radio = nuevoRadio;
-                nodoSeleccionado?.color = nuevoColorInicial;
-                nodoSeleccionado?.bordeAncho = bordeAncho;
-                nodoSeleccionado?.esDegradado = esDegradado;
-                nodoSeleccionado?.colorDegradado = esDegradado
-                    ? [nuevoColorInicial, nuevoColorFinal]
-                    : null;
-              });
-              Navigator.of(context).pop();
-            },
+            ),
           ),
-        ],
-      );
-    },
-  );
+        ),
+      ),
+    );
+  }
 }
 
-  Future<Color?> mostrarSelectorDeColor() async {
-    return showDialog<Color>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text("Selecciona un Color"),
-          content: SingleChildScrollView(
-            child: Wrap(
-              spacing: 8.0,
-              children: [
-                _colorOption(Colors.teal),
-                _colorOption(Colors.blue),
-                _colorOption(Colors.red),
-                _colorOption(Colors.green),
-                _colorOption(Colors.orange),
-                _colorOption(Colors.purple),
-                _colorOption(Colors.pink),
-                _colorOption(Colors.yellow),
-                _colorOption(Colors.brown),
-                _colorOption(Colors.grey),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+class _Lado extends StatelessWidget {
+  final String nombre;
+  final Color color;
+  const _Lado(this.nombre, this.color);
 
-  Widget _colorOption(Color color) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.of(context).pop(color);
-      },
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(width: 1, color: Colors.black),
-        ),
-      ),
-    );
-  }
-
-  void mostrarDialogoPersonalizacionArco() {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        String nuevoPeso = arcoSeleccionado?.peso ?? "10";
-        return AlertDialog(
-          title: Text('Personalizar Arco'),
-          content: TextField(
-            onChanged: (value) => nuevoPeso = value,
-            decoration: InputDecoration(labelText: 'Peso del Arco'),
-            controller: TextEditingController(text: nuevoPeso),
-          ),
-          actions: [
-            TextButton(
-              child: Text("Guardar"),
-              onPressed: () {
-                setState(() {
-                  arcoSeleccionado?.peso = nuevoPeso;
-                });
-                Navigator.of(context).pop();
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
+  @override
+  Widget build(BuildContext context) => Text(
+        nombre,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color),
+      );
 }
